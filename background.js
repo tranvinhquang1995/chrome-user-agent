@@ -10,12 +10,21 @@ function getChromeMajorVersion() {
   return match ? match[1] : "131";
 }
 
-async function applyMode(mode) {
-  const realUA = navigator.userAgent;
-  const majorVer = getChromeMajorVersion();
-
+async function applyConfig(enabled, mode) {
+  // Luôn dọn sạch content script và rule cũ trước
   await chrome.scripting.unregisterContentScripts({ ids: [SCRIPT_ID] }).catch(() => {});
 
+  if (!enabled) {
+    await chrome.declarativeNetRequest.updateDynamicRules({
+      removeRuleIds: [1]
+    });
+    chrome.action.setBadgeText({ text: "OFF" });
+    chrome.action.setBadgeBackgroundColor({ color: "#6c7086" });
+    return;
+  }
+
+  const realUA = navigator.userAgent;
+  const majorVer = getChromeMajorVersion();
   let requestHeaders = [];
 
   if (mode === "windows") {
@@ -36,7 +45,6 @@ async function applyMode(mode) {
       }
     ]);
   } else {
-    // Chế độ Linux: bổ sung custom header Os bị thiếu
     requestHeaders = [
       { header: "User-Agent", operation: "set", value: realUA },
       { header: "Os", operation: "set", value: "linux" },
@@ -78,19 +86,19 @@ async function applyMode(mode) {
   });
 }
 
-async function initMode() {
-  const { mode = "windows" } = await chrome.storage.local.get("mode");
-  await applyMode(mode);
+async function initConfig() {
+  const { enabled = true, mode = "windows" } = await chrome.storage.local.get(["enabled", "mode"]);
+  await applyConfig(enabled, mode);
 }
 
-chrome.runtime.onInstalled.addListener(initMode);
-chrome.runtime.onStartup.addListener(initMode);
+chrome.runtime.onInstalled.addListener(initConfig);
+chrome.runtime.onStartup.addListener(initConfig);
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-  if (msg.type === "SET_MODE") {
-    chrome.storage.local.set({ mode: msg.mode }).then(async () => {
-      await applyMode(msg.mode);
-      sendResponse({ ok: true, mode: msg.mode });
+  if (msg.type === "UPDATE_CONFIG") {
+    chrome.storage.local.set({ enabled: msg.enabled, mode: msg.mode }).then(async () => {
+      await applyConfig(msg.enabled, msg.mode);
+      sendResponse({ ok: true });
     });
     return true;
   }
